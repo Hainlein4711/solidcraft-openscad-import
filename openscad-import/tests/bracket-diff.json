@@ -1,0 +1,14 @@
+{
+  "entry": "import",
+  "file": "bracket-diff.scad",
+  "expect": {
+    "reply": {
+      "bodies": 1
+    },
+    "model": {
+      "total": {
+        "open_bodies_skipped": 0
+      }
+    }
+  }
+}

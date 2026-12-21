@@ -1,0 +1,91 @@
+{
+  "id": "openscad-import",
+  "name": "OpenSCAD Subset Importer",
+  "version": "0.1.0",
+  "min_host_version": "0.68.0",
+  "description": "Clean-room OpenSCAD (.scad) subset importer for SolidCraft: converts cube, cylinder, cone, sphere, linear_extrude, transforms, variables, loops, modules, and CSG booleans into native SolidCraft features.",
+  "capabilities": [
+    "formats@0.2"
+  ],
+  "runtime": {
+    "module": "openscad-import.wasm",
+    "commands": [],
+    "entries": [
+      {
+        "name": "import",
+        "kind": "importer",
+        "extensions": [
+          "scad"
+        ],
+        "label": "OpenSCAD (.scad)",
+        "input_schema": {
+          "type": "object",
+          "title": "OpenSCAD Subset Import",
+          "x-solidcraft-field-order": "declared",
+          "x-solidcraft-sections": "collapsible",
+          "x-solidcraft-icon": "icons/openscad-import.svg",
+          "properties": {
+            "default_scale": {
+              "type": "number",
+              "title": "Unit scale factor",
+              "default": 1.0,
+              "minimum": 0.01,
+              "maximum": 100.0,
+              "description": "Scale multiplier applied to OpenSCAD units (e.g. 25.4 for inch .scad files)."
+            },
+            "merge_top_level": {
+              "type": "boolean",
+              "title": "Merge top-level solids",
+              "default": false,
+              "x-solidcraft-section": "Geometry",
+              "description": "Combine all top-level solids into a single body via boolean join."
+            },
+            "max_loop_iterations": {
+              "type": "integer",
+              "title": "Max loop iterations",
+              "default": 256,
+              "minimum": 16,
+              "maximum": 2000,
+              "x-solidcraft-section": "Limits",
+              "description": "Safety limit on iterations per for() loop."
+            },
+            "default_color": {
+              "type": "string",
+              "title": "Default body color",
+              "default": "amber",
+              "oneOf": [
+                {
+                  "const": "amber",
+                  "title": "OpenSCAD Amber"
+                },
+                {
+                  "const": "steel",
+                  "title": "Steel Grey"
+                },
+                {
+                  "const": "blue",
+                  "title": "Cobalt Blue"
+                },
+                {
+                  "const": "green",
+                  "title": "PCB Green"
+                },
+                {
+                  "const": "charcoal",
+                  "title": "Charcoal"
+                }
+              ],
+              "x-solidcraft-section": "Appearance",
+              "description": "Surface color applied to imported bodies."
+            }
+          }
+        }
+      }
+    ],
+    "limits": {
+      "fuel": 10000000000,
+      "memory_mib": 64,
+      "deadline_ms": 20000
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "entry": "import",
+  "file": "linear-extrude-poly.scad",
+  "expect": {
+    "reply": {
+      "bodies": 2
+    },
+    "model": {
+      "total": {
+        "open_bodies_skipped": 0
+      }
+    }
+  }
+}

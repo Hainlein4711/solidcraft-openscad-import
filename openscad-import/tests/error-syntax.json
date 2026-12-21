@@ -1,0 +1,7 @@
+{
+  "entry": "import",
+  "file": "error-syntax.scad",
+  "expect": {
+    "error": "invalid_input"
+  }
+}

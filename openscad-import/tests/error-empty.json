@@ -1,0 +1,7 @@
+{
+  "entry": "import",
+  "file": "error-empty.scad",
+  "expect": {
+    "error": "unsupported"
+  }
+}

@@ -1,0 +1,5 @@
+crate/target/
+openscad-import/openscad-import.wasm
+openscad-import.zip
+out/
+_test_out/
