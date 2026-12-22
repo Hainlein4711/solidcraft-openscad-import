@@ -28,6 +28,10 @@ Open any `.scad` file from **File › Open** (or **File › Import**) and choose
 
 Unsupported constructs (`hull`, `minkowski`, `rotate_extrude`, `polyhedron`, `use`/`include`) are skipped safely and listed in the import report.
 
+## In SolidCraft
+
+![OpenSCAD Subset Importer in SolidCraft](images/in-app.png)
+
 ## Previews
 
 | CSG `difference()` mounting block | Parametric `module` + `for` loop |
