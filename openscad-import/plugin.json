@@ -1,7 +1,7 @@
 {
   "id": "openscad-import",
   "name": "OpenSCAD Subset Importer",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "min_host_version": "0.68.0",
   "description": "Clean-room OpenSCAD (.scad) subset importer for SolidCraft: converts cube, cylinder, cone, sphere, linear_extrude, transforms, variables, loops, modules, and CSG booleans into native SolidCraft features.",
   "capabilities": [
