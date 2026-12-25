@@ -3,10 +3,10 @@
   "id": "openscad-import",
   "name": "OpenSCAD Subset Importer",
   "kind": "plugin",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "licence": "Apache-2.0",
   "min_app_version": "0.68.0",
-  "summary": "Clean-room OpenSCAD (.scad) subset importer for SolidCraft: cube, cylinder, cone, sphere, linear_extrude, transforms, loops, modules, and CSG booleans.",
+  "summary": "Open OpenSCAD files (.scad) as SolidCraft features you can edit: primitives, linear_extrude, transforms, loops, modules and booleans. Covers a subset.",
   "description": "README.md",
   "category": "importers",
   "tags": [
@@ -14,6 +14,7 @@
     "scad",
     "importer",
     "csg",
+    "converter",
     "parametric",
     "3d-printing",
     "cad"
@@ -21,7 +22,7 @@
   "permissions": [],
   "files": [
     {
-      "asset": "openscad-import-0.1.0.zip",
+      "asset": "openscad-import-0.1.1.zip",
       "role": "package"
     },
     {
@@ -35,6 +36,7 @@
     {
       "path": "images/parametric-loop.png",
       "role": "image"
-    }
+    },
+    { "path": "images/in-app.png", "role": "image" }
   ]
 }
