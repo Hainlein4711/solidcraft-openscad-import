@@ -1,0 +1,4 @@
+hull() {
+    sphere(5);
+    translate([20, 0, 0]) sphere(5);
+}

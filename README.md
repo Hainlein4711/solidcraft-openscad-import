@@ -20,13 +20,20 @@ The plugin runs offline in a WebAssembly sandbox and requests no folder access o
 
 Open any `.scad` file from **File › Open** (or **File › Import**) and choose **OpenSCAD (.scad)**:
 
-- **3D Primitives:** `cube([x, y, z], center=...)`, `cylinder(h=..., r/d/r1/r2/d1/d2=..., center=...)`, `sphere(r/d=...)`
-- **2D Extrusion:** `linear_extrude(height=..., center=...)` with `square()`, `circle()`, and `polygon(points=...)`
-- **Transforms:** `translate([x, y, z])`, `rotate([rx, ry, rz])`, `rotate(a=..., v=...)`, `scale([sx, sy, sz])`
-- **Booleans:** `union()`, `difference()`, `intersection()`
-- **Language:** variables, math expressions & functions (`sin`, `cos`, `tan`, `sqrt`, `abs`, `min`, `max`, `pow`, `PI`, etc.), `if`/`else`, `for` ranges/vectors, `*` disable modifier, and `module` / `function` definitions
+- **3D Primitives:** `cube`, `cylinder` (also as a cone), `sphere`, `polyhedron`
+- **2D Outlines:** `square`, `circle`, `polygon` (with `paths`), `offset(r=... / delta=...)`, and 2D booleans
+- **Extrusion:** `linear_extrude` (with `center`, `twist`, `scale`, `slices`) and `rotate_extrude` (with `angle`)
+- **Hulls:** `hull()` and `minkowski()` in 2D and 3D
+- **Transforms:** `translate`, `rotate`, `scale`, `mirror`, `resize`, `multmatrix` without skew
+- **Booleans:** `union`, `difference`, `intersection`, `intersection_for`
+- **Language:** variables and special variables (`$fn`, `$children`, your own `$...`), `module` and `function` definitions with recursion, `children()`, `if`/`else`, `for`, `let`, list comprehensions, vector maths, the usual maths and list functions, and the `*`, `!`, `#` and `%` modifiers
 
-Unsupported constructs (`hull`, `minkowski`, `rotate_extrude`, `polyhedron`, `use`/`include`) are skipped safely and listed in the import report.
+How round shapes come out:
+
+- Circles, cylinders and spheres are true curves, whatever `$fn` says. The exception is a circle or cylinder with a low `$fn`: up to 8 sides it stays a polygon, so `$fn = 6` is a hexagon for a nut. **Keep as polygon up to $fn** in the import options changes the limit.
+- Hulls of round parts that end up as a plate, a cone or a capsule are exact. Any other hull or Minkowski sum with round parts is made of flat facets, as in OpenSCAD, and the import report says so. **Facets on rounded hulls** sets how fine they are.
+
+Not supported: `text`, `import`, `surface`, `projection`, `use` and `include`. They are left out, the rest of the design still opens, and the import report lists what is missing.
 
 ## In SolidCraft
 

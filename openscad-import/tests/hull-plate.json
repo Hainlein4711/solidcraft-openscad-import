@@ -1,0 +1,17 @@
+{
+  "entry": "import",
+  "file": "hull-plate.scad",
+  "expect": {
+    "reply": {
+      "bodies": 1
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 7141.372,
+        "open_bodies_skipped": 0
+      }
+    },
+    "tolerance": 0.0001
+  }
+}

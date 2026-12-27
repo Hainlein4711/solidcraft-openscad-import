@@ -31,6 +31,7 @@ pub enum TokenKind {
     Percent,
     Caret,
     Hash,
+    Dot,
 }
 
 #[derive(Debug, Clone)]
@@ -40,6 +41,7 @@ pub struct Token {
 }
 
 pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
+    let src = src.strip_prefix('\u{feff}').unwrap_or(src);
     let bytes = src.as_bytes();
     let n = bytes.len();
     let mut i = 0usize;
@@ -88,7 +90,7 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
         // String literal
         if b == b'"' {
             i += 1;
-            let mut s = String::new();
+            let mut s = Vec::new();
             let mut closed = false;
             while i < n {
                 let c = bytes[i];
@@ -98,11 +100,11 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
                 if c == b'\\' && i + 1 < n {
                     let next = bytes[i + 1];
                     match next {
-                        b'n' => s.push('\n'),
-                        b't' => s.push('\t'),
-                        b'"' => s.push('"'),
-                        b'\\' => s.push('\\'),
-                        other => s.push(other as char),
+                        b'n' => s.push(b'\n'),
+                        b't' => s.push(b'\t'),
+                        b'"' => s.push(b'"'),
+                        b'\\' => s.push(b'\\'),
+                        other => s.push(other),
                     }
                     i += 2;
                     continue;
@@ -112,14 +114,14 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
                     closed = true;
                     break;
                 }
-                s.push(c as char);
+                s.push(c);
                 i += 1;
             }
             if !closed {
                 return Err(format!("line {line}: unterminated string literal"));
             }
             tokens.push(Token {
-                kind: TokenKind::Str(s),
+                kind: TokenKind::Str(String::from_utf8_lossy(&s).into_owned()),
                 line,
             });
             continue;
@@ -130,14 +132,29 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
             while i < n && (bytes[i].is_ascii_digit() || bytes[i] == b'.') {
                 i += 1;
             }
-            if i < n && (bytes[i] == b'e' || bytes[i] == b'E') {
-                i += 1;
-                if i < n && (bytes[i] == b'+' || bytes[i] == b'-') {
+            let mut end = i;
+            if end < n && (bytes[end] == b'e' || bytes[end] == b'E') {
+                end += 1;
+                if end < n && (bytes[end] == b'+' || bytes[end] == b'-') {
+                    end += 1;
+                }
+                if end < n && bytes[end].is_ascii_digit() {
+                    while end < n && bytes[end].is_ascii_digit() {
+                        end += 1;
+                    }
+                    i = end;
+                }
+            }
+            // OpenSCAD takes a name that starts with digits, such as `8bit_font`.
+            if i < n && (bytes[i].is_ascii_alphabetic() || bytes[i] == b'_') && !src[start..i].contains('.') {
+                while i < n && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
                     i += 1;
                 }
-                while i < n && bytes[i].is_ascii_digit() {
-                    i += 1;
-                }
+                tokens.push(Token {
+                    kind: TokenKind::Ident(src[start..i].to_string()),
+                    line,
+                });
+                continue;
             }
             let num_str = &src[start..i];
             let val: f64 = num_str
@@ -227,11 +244,10 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
             b'%' => TokenKind::Percent,
             b'^' => TokenKind::Caret,
             b'#' => TokenKind::Hash,
+            b'.' => TokenKind::Dot,
             other => {
-                return Err(format!(
-                    "line {line}: unexpected character '{}'",
-                    other as char
-                ));
+                let shown = src[i..].chars().next().unwrap_or(other as char);
+                return Err(format!("line {line}: unexpected character '{shown}'"));
             }
         };
         tokens.push(Token { kind, line });
@@ -244,6 +260,14 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_may_start_with_digits() {
+        let kinds: Vec<_> = tokenize("8bit_font 1e3 2x").unwrap().into_iter().map(|t| t.kind).collect();
+        assert!(matches!(&kinds[0], TokenKind::Ident(n) if n == "8bit_font"));
+        assert!(matches!(kinds[1], TokenKind::Number(n) if n == 1000.0));
+        assert!(matches!(&kinds[2], TokenKind::Ident(n) if n == "2x"));
+    }
 
     #[test]
     fn tokenizes_comments_numbers_and_use() {

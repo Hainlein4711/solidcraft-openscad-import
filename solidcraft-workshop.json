@@ -3,10 +3,10 @@
   "id": "openscad-import",
   "name": "OpenSCAD Subset Importer",
   "kind": "plugin",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "licence": "Apache-2.0",
   "min_app_version": "0.68.0",
-  "summary": "Open OpenSCAD files (.scad) as SolidCraft features you can edit: primitives, linear_extrude, transforms, loops, modules and booleans. Covers a subset.",
+  "summary": "Open OpenSCAD files (.scad) as SolidCraft features you can edit: extrusions, hull, minkowski, booleans, loops and modules. Covers a subset.",
   "description": "README.md",
   "category": "importers",
   "tags": [
@@ -22,7 +22,7 @@
   "permissions": [],
   "files": [
     {
-      "asset": "openscad-import-0.1.2.zip",
+      "asset": "openscad-import-0.2.0.zip",
       "role": "package"
     },
     {
