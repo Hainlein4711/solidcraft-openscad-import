@@ -2,8 +2,11 @@
 
 mod design_gen;
 mod eval;
+mod flat;
 mod lexer;
+mod node;
 mod parser;
+mod solid;
 
 #[cfg(target_arch = "wasm32")]
 mod component {
@@ -66,18 +69,13 @@ mod component {
             let tokens = tokenize(&text).map_err(|e| invalid("file", e))?;
             let ast = parse(&tokens).map_err(|e| invalid("file", e))?;
 
-            let mut evaluator = Evaluator::new(opts.max_loop_iterations);
+            let mut evaluator = Evaluator::new(opts.max_loop_iterations, opts.polygon_max_sides);
             let nodes = evaluator
                 .eval_program(&ast)
                 .map_err(|e| invalid("file", e))?;
 
-            let (design_str, report) = build_design(
-                &nodes,
-                &evaluator.warnings,
-                evaluator.skipped_constructs,
-                &opts,
-            )
-            .map_err(PluginError::Unsupported)?;
+            let (design_str, report) = build_design(&nodes, evaluator.report, &opts)
+                .map_err(PluginError::Unsupported)?;
 
             for slice in design_str.as_bytes().chunks(512 * 1024) {
                 design::write(slice)?;

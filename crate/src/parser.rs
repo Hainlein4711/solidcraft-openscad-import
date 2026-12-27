@@ -1,4 +1,8 @@
 use crate::lexer::{Token, TokenKind};
+use std::rc::Rc;
+
+/// Nesting limit: the parser recurses, and a plugin's stack is small.
+const MAX_NESTING: usize = 48;
 
 #[derive(Debug, Clone)]
 pub enum Expr {
@@ -7,7 +11,7 @@ pub enum Expr {
     Str(String),
     Undef,
     Var(String),
-    VecLit(Vec<Expr>),
+    VecLit(Vec<ListItem>),
     Range {
         start: Box<Expr>,
         step: Option<Box<Expr>>,
@@ -31,9 +35,50 @@ pub enum Expr {
         target: Box<Expr>,
         idx: Box<Expr>,
     },
+    Member {
+        target: Box<Expr>,
+        name: String,
+    },
     Call {
         name: String,
         args: Vec<Arg>,
+    },
+    /// `let(a = 1) expr`
+    Let {
+        args: Vec<Arg>,
+        body: Box<Expr>,
+    },
+    /// `assert(cond, "message") expr`
+    Assert {
+        args: Vec<Arg>,
+        body: Box<Expr>,
+    },
+}
+
+/// One entry of a `[...]` list, which can be a list comprehension.
+#[derive(Debug, Clone)]
+pub enum ListItem {
+    Expr(Expr),
+    Each(Box<ListItem>),
+    For {
+        vars: Vec<Arg>,
+        body: Box<ListItem>,
+    },
+    /// `for (init; cond; next)`
+    ForC {
+        init: Vec<Arg>,
+        cond: Expr,
+        next: Vec<Arg>,
+        body: Box<ListItem>,
+    },
+    If {
+        cond: Expr,
+        then_item: Box<ListItem>,
+        else_item: Option<Box<ListItem>>,
+    },
+    Let {
+        args: Vec<Arg>,
+        body: Box<ListItem>,
     },
 }
 
@@ -81,37 +126,37 @@ pub enum Stmt {
     },
     ModuleDef {
         name: String,
-        params: Vec<ParamDecl>,
-        body: Vec<Stmt>,
+        params: Rc<Vec<ParamDecl>>,
+        body: Rc<Vec<Stmt>>,
     },
     FuncDef {
         name: String,
-        params: Vec<ParamDecl>,
-        expr: Expr,
+        params: Rc<Vec<ParamDecl>>,
+        expr: Rc<Expr>,
     },
     Block(Vec<Stmt>),
     If {
         cond: Expr,
-        then_branch: Box<Stmt>,
-        else_branch: Option<Box<Stmt>>,
+        then_branch: Vec<Stmt>,
+        else_branch: Vec<Stmt>,
     },
-    For {
-        var: String,
-        iter: Expr,
-        body: Box<Stmt>,
-    },
+    /// Every module call, `for`, `let` and `intersection_for` included.
     Call {
         name: String,
         args: Vec<Arg>,
-        children: Vec<Stmt>,
-        modifier: Option<char>,
+        children: Rc<Vec<Stmt>>,
     },
+    /// `*` and `%` leave their object out of the model.
+    Disabled,
+    /// `!`: only this object is built.
+    Root(Box<Stmt>),
     UseInclude(String),
 }
 
 struct Parser<'a> {
     tokens: &'a [Token],
     pos: usize,
+    nesting: usize,
 }
 
 impl<'a> Parser<'a> {
@@ -157,88 +202,98 @@ impl<'a> Parser<'a> {
         Ok(out)
     }
 
-    fn parse_stmt(&mut self) -> Result<Stmt, String> {
-        while matches!(self.peek(), Some(TokenKind::Semi)) {
-            self.pos += 1;
+    fn nested<T>(
+        &mut self,
+        parse: impl FnOnce(&mut Self) -> Result<T, String>,
+    ) -> Result<T, String> {
+        if self.nesting >= MAX_NESTING {
+            return Err(format!(
+                "line {}: nested more than {MAX_NESTING} levels deep",
+                self.line()
+            ));
         }
+        self.nesting += 1;
+        let out = parse(self);
+        self.nesting -= 1;
+        out
+    }
+
+    fn parse_stmt(&mut self) -> Result<Stmt, String> {
+        self.nested(Self::parse_stmt_inner)
+    }
+
+    fn parse_stmt_inner(&mut self) -> Result<Stmt, String> {
         let Some(first) = self.peek().cloned() else {
             return Err(format!("line {}: unexpected end of input", self.line()));
         };
-
-        if let TokenKind::UseInclude(text) = first {
-            self.pos += 1;
-            return Ok(Stmt::UseInclude(text));
-        }
-
-        if first == TokenKind::LBrace {
-            return Ok(Stmt::Block(self.parse_block()?));
-        }
-
-        let modifier = match first {
-            TokenKind::Star => {
+        match first {
+            TokenKind::Semi => {
                 self.pos += 1;
-                Some('*')
+                Ok(Stmt::Block(Vec::new()))
             }
-            TokenKind::Bang => {
+            TokenKind::UseInclude(text) => {
                 self.pos += 1;
-                Some('!')
+                Ok(Stmt::UseInclude(text))
+            }
+            TokenKind::LBrace => Ok(Stmt::Block(self.parse_block()?)),
+            TokenKind::Star | TokenKind::Percent => {
+                self.pos += 1;
+                self.parse_stmt()?;
+                Ok(Stmt::Disabled)
             }
             TokenKind::Hash => {
                 self.pos += 1;
-                Some('#')
+                self.parse_stmt()
             }
-            TokenKind::Percent => {
+            TokenKind::Bang => {
                 self.pos += 1;
-                Some('%')
+                Ok(Stmt::Root(Box::new(self.parse_stmt()?)))
             }
-            _ => None,
-        };
-
-        if let Some(TokenKind::Ident(name)) = self.peek().cloned() {
-            if modifier.is_none() && name == "module" {
-                return self.parse_module_def();
-            }
-            if modifier.is_none() && name == "function" {
-                return self.parse_func_def();
-            }
-            if modifier.is_none() && name == "if" {
-                return self.parse_if();
-            }
-            if modifier.is_none() && name == "for" {
-                return self.parse_for();
-            }
-            if modifier.is_none() && self.peek_at(1) == Some(&TokenKind::Eq) {
-                self.pos += 2;
-                let value = self.parse_expr()?;
-                self.expect(&TokenKind::Semi)?;
-                return Ok(Stmt::Assign { name, value });
-            }
-            if self.peek_at(1) == Some(&TokenKind::LParen) {
-                self.pos += 1;
-                let args = self.parse_arg_list()?;
-                let children = match self.peek() {
-                    Some(TokenKind::Semi) => {
-                        self.pos += 1;
-                        Vec::new()
-                    }
-                    Some(TokenKind::LBrace) => self.parse_block()?,
-                    Some(_) => vec![self.parse_stmt()?],
-                    None => Vec::new(),
-                };
-                return Ok(Stmt::Call {
-                    name,
-                    args,
-                    children,
-                    modifier,
-                });
-            }
+            TokenKind::Ident(name) => match (name.as_str(), self.peek_at(1)) {
+                ("module", Some(TokenKind::Ident(_))) => self.parse_module_def(),
+                ("function", Some(TokenKind::Ident(_))) => self.parse_func_def(),
+                ("if", _) => self.parse_if(),
+                (_, Some(TokenKind::Eq)) => {
+                    self.pos += 2;
+                    let value = self.parse_expr()?;
+                    self.expect(&TokenKind::Semi)?;
+                    Ok(Stmt::Assign { name, value })
+                }
+                (_, Some(TokenKind::LParen)) => {
+                    self.pos += 1;
+                    let args = self.parse_arg_list()?;
+                    let children = Rc::new(self.parse_body()?);
+                    Ok(Stmt::Call {
+                        name,
+                        args,
+                        children,
+                    })
+                }
+                _ => Err(self.unexpected_statement()),
+            },
+            _ => Err(self.unexpected_statement()),
         }
+    }
 
-        Err(format!(
+    fn unexpected_statement(&self) -> String {
+        format!(
             "line {}: unexpected token {:?} in statement",
             self.line(),
             self.peek()
-        ))
+        )
+    }
+
+    /// What a module call, `if` or module definition applies to: `;`, `{ ... }` or one statement.
+    fn parse_body(&mut self) -> Result<Vec<Stmt>, String> {
+        match self.peek() {
+            None => Ok(Vec::new()),
+            Some(TokenKind::Semi) => {
+                self.pos += 1;
+                Ok(Vec::new())
+            }
+            Some(TokenKind::LBrace) => self.parse_block(),
+            Some(_) => Ok(vec![self.parse_stmt()?]),
+        }
     }
 
     fn parse_block(&mut self) -> Result<Vec<Stmt>, String> {
@@ -290,38 +345,37 @@ impl<'a> Parser<'a> {
         Err(format!("line {}: unterminated parameter list", self.line()))
     }
 
-    fn parse_module_def(&mut self) -> Result<Stmt, String> {
-        self.pos += 1; // module
+    fn parse_definition_head(&mut self, what: &str) -> Result<(String, Vec<ParamDecl>), String> {
+        self.pos += 1; // `module` or `function`
         let Some(Token {
             kind: TokenKind::Ident(name),
             ..
         }) = self.bump()
         else {
-            return Err(format!("line {}: expected module name", self.line()));
+            return Err(format!("line {}: expected {what} name", self.line()));
         };
-        let params = self.parse_param_list()?;
-        let body = if self.peek() == Some(&TokenKind::LBrace) {
-            self.parse_block()?
-        } else {
-            vec![self.parse_stmt()?]
-        };
-        Ok(Stmt::ModuleDef { name, params, body })
+        Ok((name, self.parse_param_list()?))
+    }
+
+    fn parse_module_def(&mut self) -> Result<Stmt, String> {
+        let (name, params) = self.parse_definition_head("module")?;
+        Ok(Stmt::ModuleDef {
+            name,
+            params: Rc::new(params),
+            body: Rc::new(self.parse_body()?),
+        })
     }
 
     fn parse_func_def(&mut self) -> Result<Stmt, String> {
-        self.pos += 1; // function
-        let Some(Token {
-            kind: TokenKind::Ident(name),
-            ..
-        }) = self.bump()
-        else {
-            return Err(format!("line {}: expected function name", self.line()));
-        };
-        let params = self.parse_param_list()?;
+        let (name, params) = self.parse_definition_head("function")?;
         self.expect(&TokenKind::Eq)?;
         let expr = self.parse_expr()?;
         self.expect(&TokenKind::Semi)?;
-        Ok(Stmt::FuncDef { name, params, expr })
+        Ok(Stmt::FuncDef {
+            name,
+            params: Rc::new(params),
+            expr: Rc::new(expr),
+        })
     }
 
     fn parse_if(&mut self) -> Result<Stmt, String> {
@@ -329,12 +383,12 @@ impl<'a> Parser<'a> {
         self.expect(&TokenKind::LParen)?;
         let cond = self.parse_expr()?;
         self.expect(&TokenKind::RParen)?;
-        let then_branch = Box::new(self.parse_stmt()?);
-        let else_branch = if matches!(self.peek(), Some(TokenKind::Ident(s)) if s == "else") {
+        let then_branch = self.parse_body()?;
+        let else_branch = if self.at_ident("else") {
             self.pos += 1;
-            Some(Box::new(self.parse_stmt()?))
+            self.parse_body()?
         } else {
-            None
+            Vec::new()
         };
         Ok(Stmt::If {
             cond,
@@ -343,21 +397,8 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn parse_for(&mut self) -> Result<Stmt, String> {
-        self.pos += 1; // for
-        self.expect(&TokenKind::LParen)?;
-        let Some(Token {
-            kind: TokenKind::Ident(var),
-            ..
-        }) = self.bump()
-        else {
-            return Err(format!("line {}: expected loop variable in for()", self.line()));
-        };
-        self.expect(&TokenKind::Eq)?;
-        let iter = self.parse_expr()?;
-        self.expect(&TokenKind::RParen)?;
-        let body = Box::new(self.parse_stmt()?);
-        Ok(Stmt::For { var, iter, body })
+    fn at_ident(&self, word: &str) -> bool {
+        matches!(self.peek(), Some(TokenKind::Ident(s)) if s == word)
     }
 
     fn parse_arg_list(&mut self) -> Result<Vec<Arg>, String> {
@@ -368,27 +409,7 @@ impl<'a> Parser<'a> {
                 self.pos += 1;
                 return Ok(args);
             }
-            let arg = if matches!(self.peek(), Some(TokenKind::Ident(_)))
-                && self.peek_at(1) == Some(&TokenKind::Eq)
-            {
-                let Some(Token {
-                    kind: TokenKind::Ident(name),
-                    ..
-                }) = self.bump()
-                else {
-                    unreachable!();
-                };
-                self.pos += 1; // =
-                Arg {
-                    name: Some(name),
-                    value: self.parse_expr()?,
-                }
-            } else {
-                Arg {
-                    name: None,
-                    value: self.parse_expr()?,
-                }
-            };
+            let arg = self.parse_arg()?;
             args.push(arg);
             if self.peek() == Some(&TokenKind::Comma) {
                 self.pos += 1;
@@ -400,8 +421,116 @@ impl<'a> Parser<'a> {
         Err(format!("line {}: unterminated argument list", self.line()))
     }
 
+    fn parse_arg(&mut self) -> Result<Arg, String> {
+        let name = match (self.peek(), self.peek_at(1)) {
+            (Some(TokenKind::Ident(name)), Some(TokenKind::Eq)) => Some(name.clone()),
+            _ => None,
+        };
+        if name.is_some() {
+            self.pos += 2;
+        }
+        Ok(Arg {
+            name,
+            value: self.parse_expr()?,
+        })
+    }
+
     fn parse_expr(&mut self) -> Result<Expr, String> {
-        self.parse_ternary()
+        self.nested(Self::parse_ternary)
+    }
+
+    fn starts_comprehension(&self) -> bool {
+        match (self.peek(), self.peek_at(1)) {
+            (Some(TokenKind::Ident(word)), Some(TokenKind::LParen)) => {
+                matches!(word.as_str(), "for" | "if" | "let" | "each")
+            }
+            (Some(TokenKind::Ident(word)), _) => word == "each",
+            _ => false,
+        }
+    }
+
+    /// One list entry: an expression, or `for`, `if`, `let` or `each` with what it applies to.
+    fn parse_list_item(&mut self) -> Result<ListItem, String> {
+        self.nested(Self::parse_list_item_inner)
+    }
+
+    fn parse_list_item_inner(&mut self) -> Result<ListItem, String> {
+        if !self.starts_comprehension() {
+            // `(for (...) ...)`: brackets around a comprehension
+            if self.peek() == Some(&TokenKind::LParen) {
+                let start = self.pos;
+                self.pos += 1;
+                if self.starts_comprehension() && !self.at_ident("let") {
+                    let item = self.parse_list_item()?;
+                    self.expect(&TokenKind::RParen)?;
+                    return Ok(item);
+                }
+                self.pos = start;
+            }
+            return Ok(ListItem::Expr(self.parse_expr()?));
+        }
+        let Some(TokenKind::Ident(word)) = self.bump().map(|t| t.kind) else {
+            return Err(self.unexpected_statement());
+        };
+        match word.as_str() {
+            "each" => Ok(ListItem::Each(Box::new(self.parse_list_item()?))),
+            "let" => Ok(ListItem::Let {
+                args: self.parse_arg_list()?,
+                body: Box::new(self.parse_list_item()?),
+            }),
+            "if" => {
+                self.expect(&TokenKind::LParen)?;
+                let cond = self.parse_expr()?;
+                self.expect(&TokenKind::RParen)?;
+                let then_item = Box::new(self.parse_list_item()?);
+                let else_item = if self.at_ident("else") {
+                    self.pos += 1;
+                    Some(Box::new(self.parse_list_item()?))
+                } else {
+                    None
+                };
+                Ok(ListItem::If {
+                    cond,
+                    then_item,
+                    else_item,
+                })
+            }
+            _ => {
+                self.expect(&TokenKind::LParen)?;
+                let mut vars = self.parse_args_until_semi_or_paren()?;
+                if self.peek() != Some(&TokenKind::Semi) {
+                    self.expect(&TokenKind::RParen)?;
+                    return Ok(ListItem::For {
+                        vars,
+                        body: Box::new(self.parse_list_item()?),
+                    });
+                }
+                self.pos += 1;
+                let cond = self.parse_expr()?;
+                self.expect(&TokenKind::Semi)?;
+                let next = self.parse_args_until_semi_or_paren()?;
+                self.expect(&TokenKind::RParen)?;
+                Ok(ListItem::ForC {
+                    init: std::mem::take(&mut vars),
+                    cond,
+                    next,
+                    body: Box::new(self.parse_list_item()?),
+                })
+            }
+        }
+    }
+
+    fn parse_args_until_semi_or_paren(&mut self) -> Result<Vec<Arg>, String> {
+        let mut args = Vec::new();
+        while !matches!(self.peek(), Some(TokenKind::Semi | TokenKind::RParen) | None) {
+            args.push(self.parse_arg()?);
+            if self.peek() == Some(&TokenKind::Comma) {
+                self.pos += 1;
+            } else {
+                break;
+            }
+        }
+        Ok(args)
     }
 
     fn parse_ternary(&mut self) -> Result<Expr, String> {
@@ -569,16 +698,58 @@ impl<'a> Parser<'a> {
 
     fn parse_postfix(&mut self) -> Result<Expr, String> {
         let mut expr = self.parse_primary()?;
-        while self.peek() == Some(&TokenKind::LBracket) {
-            self.pos += 1;
-            let idx = self.parse_expr()?;
-            self.expect(&TokenKind::RBracket)?;
-            expr = Expr::Index {
-                target: Box::new(expr),
-                idx: Box::new(idx),
-            };
+        loop {
+            match self.peek() {
+                Some(TokenKind::LBracket) => {
+                    self.pos += 1;
+                    let idx = self.parse_expr()?;
+                    self.expect(&TokenKind::RBracket)?;
+                    expr = Expr::Index {
+                        target: Box::new(expr),
+                        idx: Box::new(idx),
+                    };
+                }
+                Some(TokenKind::Dot) => {
+                    self.pos += 1;
+                    let Some(TokenKind::Ident(name)) = self.bump().map(|t| t.kind) else {
+                        return Err(format!("line {}: expected a name after '.'", self.line()));
+                    };
+                    expr = Expr::Member {
+                        target: Box::new(expr),
+                        name,
+                    };
+                }
+                _ => return Ok(expr),
+            }
         }
-        Ok(expr)
+    }
+
+    /// `assert(...)` and `echo(...)` in an expression may stand alone.
+    fn parse_optional_expr(&mut self) -> Result<Expr, String> {
+        match self.peek() {
+            None
+            | Some(
+                TokenKind::Semi
+                | TokenKind::Comma
+                | TokenKind::RParen
+                | TokenKind::RBracket
+                | TokenKind::Colon,
+            ) => Ok(Expr::Undef),
+            _ => self.parse_expr(),
+        }
+    }
+
+    fn parse_list_rest(&mut self, first: ListItem) -> Result<Expr, String> {
+        let mut items = vec![first];
+        while self.peek() == Some(&TokenKind::Comma) {
+            self.pos += 1;
+            if self.peek() == Some(&TokenKind::RBracket) {
+                break;
+            }
+            items.push(self.parse_list_item()?);
+        }
+        self.expect(&TokenKind::RBracket)?;
+        Ok(Expr::VecLit(items))
     }
 
     fn parse_primary(&mut self) -> Result<Expr, String> {
@@ -591,7 +762,22 @@ impl<'a> Parser<'a> {
             TokenKind::Ident(id) => {
                 if self.peek() == Some(&TokenKind::LParen) {
                     let args = self.parse_arg_list()?;
-                    Ok(Expr::Call { name: id, args })
+                    match id.as_str() {
+                        "let" => Ok(Expr::Let {
+                            args,
+                            body: Box::new(self.parse_expr()?),
+                        }),
+                        "assert" => Ok(Expr::Assert {
+                            args,
+                            body: Box::new(self.parse_optional_expr()?),
+                        }),
+                        "echo" => self.parse_optional_expr(),
+                        "function" => Err(format!(
+                            "line {}: function literals are not supported",
+                            tok.line
+                        )),
+                        _ => Ok(Expr::Call { name: id, args }),
+                    }
                 } else {
                     match id.as_str() {
                         "true" => Ok(Expr::Bool(true)),
@@ -611,7 +797,10 @@ impl<'a> Parser<'a> {
                     self.pos += 1;
                     return Ok(Expr::VecLit(Vec::new()));
                 }
-                let first = self.parse_expr()?;
+                let first = match self.parse_list_item()? {
+                    ListItem::Expr(e) => e,
+                    item => return self.parse_list_rest(item),
+                };
                 if self.peek() == Some(&TokenKind::Colon) {
                     self.pos += 1;
                     let second = self.parse_expr()?;
@@ -632,16 +821,7 @@ impl<'a> Parser<'a> {
                         end: Box::new(second),
                     });
                 }
-                let mut items = vec![first];
-                while self.peek() == Some(&TokenKind::Comma) {
-                    self.pos += 1;
-                    if self.peek() == Some(&TokenKind::RBracket) {
-                        break;
-                    }
-                    items.push(self.parse_expr()?);
-                }
-                self.expect(&TokenKind::RBracket)?;
-                Ok(Expr::VecLit(items))
+                self.parse_list_rest(ListItem::Expr(first))
             }
             other => Err(format!(
                 "line {}: unexpected token {other:?} in expression",
@@ -652,7 +832,11 @@ impl<'a> Parser<'a> {
 }
 
 pub fn parse(tokens: &[Token]) -> Result<Vec<Stmt>, String> {
-    let mut p = Parser { tokens, pos: 0 };
+    let mut p = Parser {
+        tokens,
+        pos: 0,
+        nesting: 0,
+    };
     p.parse_program()
 }
 
@@ -675,6 +859,28 @@ mod tests {
         "#;
         let stmts = parse(&tokenize(src).unwrap()).unwrap();
         assert_eq!(stmts.len(), 3);
+    }
+
+    #[test]
+    fn parses_what_real_files_use() {
+        for src in [
+            "for (x = [0:2], y = [1, 2]) translate([x, y, 0]) cube(1);",
+            "pts = [for (i = [0:3]) if (i != 1) [i, i ^ 2] else each [5, 6]];",
+            "c = [for (i = 0; i < 4; i = i + 1) i];",
+            "a = v.x + let(b = 2) b * 3;",
+            "module m() cube(1); if (true) cube(1); else if (false) { sphere(1); } else m();",
+            "*cube(1); %cube(2); #cube(3); !cube(4);",
+            "function f(x) = assert(x > 0) x;",
+            "for (i = [0:1]) { };",
+        ] {
+            parse(&tokenize(src).unwrap()).unwrap_or_else(|e| panic!("{src}: {e}"));
+        }
+    }
+
+    #[test]
+    fn refuses_endless_nesting() {
+        let src = format!("a = {}1{};", "(".repeat(5000), ")".repeat(5000));
+        assert!(parse(&tokenize(&src).unwrap()).unwrap_err().contains("nested"));
     }
 
     #[test]

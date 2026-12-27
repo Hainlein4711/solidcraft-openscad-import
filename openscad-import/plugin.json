@@ -1,9 +1,9 @@
 {
   "id": "openscad-import",
   "name": "OpenSCAD Subset Importer",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "min_host_version": "0.68.0",
-  "description": "Clean-room OpenSCAD (.scad) subset importer for SolidCraft: converts cube, cylinder, cone, sphere, linear_extrude, transforms, variables, loops, modules, and CSG booleans into native SolidCraft features.",
+  "description": "Clean-room OpenSCAD (.scad) importer: turns primitives, linear and rotate extrusions, hull, minkowski, offset, polyhedron, transforms, booleans, loops, modules and functions into native SolidCraft features.",
   "capabilities": [
     "formats@0.2"
   ],
@@ -40,6 +40,24 @@
               "x-solidcraft-section": "Geometry",
               "description": "Combine all top-level solids into a single body via boolean join."
             },
+            "polygon_max_sides": {
+              "type": "integer",
+              "title": "Keep as polygon up to $fn",
+              "default": 8,
+              "minimum": 0,
+              "maximum": 64,
+              "x-solidcraft-section": "Geometry",
+              "description": "Circles, cylinders and spheres with $fn up to this value stay polygons, such as a hexagon for a nut. Above it they become true rounds."
+            },
+            "hull_segments": {
+              "type": "integer",
+              "title": "Facets on rounded hulls",
+              "default": 32,
+              "minimum": 8,
+              "maximum": 96,
+              "x-solidcraft-section": "Geometry",
+              "description": "Most flat facets around a round part of hull() or minkowski(), where SolidCraft has no true curve for it. More facets take longer."
+            },
             "max_loop_iterations": {
               "type": "integer",
               "title": "Max loop iterations",
@@ -47,7 +65,7 @@
               "minimum": 16,
               "maximum": 2000,
               "x-solidcraft-section": "Limits",
-              "description": "Safety limit on iterations per for() loop."
+              "description": "Safety limit on the runs of one for() loop. Raise it when the import says that a loop runs too often."
             },
             "default_color": {
               "type": "string",
