@@ -1,9 +1,9 @@
 {
   "id": "openscad-import",
   "name": "OpenSCAD Subset Importer",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "min_host_version": "0.68.0",
-  "description": "Clean-room OpenSCAD (.scad) importer: turns primitives, linear and rotate extrusions, hull, minkowski, offset, polyhedron, transforms, booleans, loops, modules and functions into native SolidCraft features.",
+  "description": "Clean-room OpenSCAD (.scad) importer: turns primitives, linear_extrude, rotate_extrude, hull, minkowski, offset, polyhedron, transforms, booleans, loops, modules and functions into native SolidCraft features.",
   "capabilities": [
     "formats@0.2"
   ],
